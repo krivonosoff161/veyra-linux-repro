@@ -27,10 +27,6 @@ jobs:
     name: A - identity and Python
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    env:
-      SOURCE_DIR: ${{ runner.temp }}/veyra-upstream
-      WORK_DIR: ${{ runner.temp }}/veyra-python-work
-      EVIDENCE: ${{ runner.temp }}/evidence-python
     steps:
       - name: Confirm requested SHA
         shell: bash
@@ -54,18 +50,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$EVIDENCE"
+          mkdir -p "$RUNNER_TEMP/evidence-python"
           bash scripts/fetch_upstream.sh \
-            "$SOURCE_DIR" "$EVIDENCE/UPSTREAM_IDENTITY_PYTHON.json"
+            "$RUNNER_TEMP/veyra-upstream" \
+            "$RUNNER_TEMP/evidence-python/UPSTREAM_IDENTITY_PYTHON.json"
 
       - name: Run bounded Python baseline
         shell: bash
         run: |
           set -euo pipefail
           python scripts/python_baseline.py \
-            --source "$SOURCE_DIR" \
-            --work "$WORK_DIR" \
-            --evidence "$EVIDENCE" \
+            --source "$RUNNER_TEMP/veyra-upstream" \
+            --work "$RUNNER_TEMP/veyra-python-work" \
+            --evidence "$RUNNER_TEMP/evidence-python" \
             --workflow-sha "$GITHUB_SHA"
 
       - name: Upload sanitized Python evidence
@@ -73,7 +70,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: python-evidence-d86008e
-          path: ${{ env.EVIDENCE }}
+          path: ${{ runner.temp }}/evidence-python
           if-no-files-found: error
           retention-days: 7
 
@@ -85,7 +82,7 @@ jobs:
           import json
           import os
           from pathlib import Path
-          path = Path(os.environ["EVIDENCE"]) / "PYTEST_SUMMARY.json"
+          path = Path(os.environ["RUNNER_TEMP"]) / "evidence-python/PYTEST_SUMMARY.json"
           if not path.exists():
               raise SystemExit(2)
           rows = json.loads(path.read_text(encoding="utf-8"))["results"]
@@ -96,9 +93,6 @@ jobs:
     name: B - Lean exact-source compilation
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      SOURCE_DIR: ${{ runner.temp }}/veyra-upstream
-      EVIDENCE: ${{ runner.temp }}/evidence-lean
     steps:
       - name: Confirm requested SHA
         shell: bash
@@ -116,24 +110,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$EVIDENCE"
+          mkdir -p "$RUNNER_TEMP/evidence-lean"
           bash scripts/fetch_upstream.sh \
-            "$SOURCE_DIR" "$EVIDENCE/UPSTREAM_IDENTITY_LEAN.json"
+            "$RUNNER_TEMP/veyra-upstream" \
+            "$RUNNER_TEMP/evidence-lean/UPSTREAM_IDENTITY_LEAN.json"
 
       - name: Verify tracked contract and compile exact Lean sources
         shell: bash
         run: |
           set -euo pipefail
           python3 scripts/lean_inventory.py \
-            --source "$SOURCE_DIR" \
-            --evidence "$EVIDENCE"
+            --source "$RUNNER_TEMP/veyra-upstream" \
+            --evidence "$RUNNER_TEMP/evidence-lean"
 
       - name: Upload sanitized Lean evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: lean-evidence-d86008e
-          path: ${{ env.EVIDENCE }}
+          path: ${{ runner.temp }}/evidence-lean
           if-no-files-found: error
           retention-days: 7
 
@@ -145,7 +140,7 @@ jobs:
           import json
           import os
           from pathlib import Path
-          path = Path(os.environ["EVIDENCE"]) / "LEAN_DECLARATION_INVENTORY.json"
+          path = Path(os.environ["RUNNER_TEMP"]) / "evidence-lean/LEAN_DECLARATION_INVENTORY.json"
           if not path.exists():
               raise SystemExit(2)
           data = json.loads(path.read_text(encoding="utf-8"))
@@ -156,9 +151,6 @@ jobs:
     name: C - Rust contract, native parity, and integration
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      SOURCE_DIR: ${{ runner.temp }}/veyra-upstream
-      EVIDENCE: ${{ runner.temp }}/evidence-rust
     steps:
       - name: Confirm requested SHA
         shell: bash
@@ -176,24 +168,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$EVIDENCE"
+          mkdir -p "$RUNNER_TEMP/evidence-rust"
           bash scripts/fetch_upstream.sh \
-            "$SOURCE_DIR" "$EVIDENCE/UPSTREAM_IDENTITY_RUST.json"
+            "$RUNNER_TEMP/veyra-upstream" \
+            "$RUNNER_TEMP/evidence-rust/UPSTREAM_IDENTITY_RUST.json"
 
       - name: Enforce repository-declared Rust toolchain contract
         shell: bash
         run: |
           set -euo pipefail
           python3 scripts/rust_report.py \
-            --source "$SOURCE_DIR" \
-            --evidence "$EVIDENCE"
+            --source "$RUNNER_TEMP/veyra-upstream" \
+            --evidence "$RUNNER_TEMP/evidence-rust"
 
       - name: Upload sanitized Rust evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: rust-evidence-d86008e
-          path: ${{ env.EVIDENCE }}
+          path: ${{ runner.temp }}/evidence-rust
           if-no-files-found: error
           retention-days: 7
 
@@ -205,7 +198,7 @@ jobs:
           import json
           import os
           from pathlib import Path
-          path = Path(os.environ["EVIDENCE"]) / "RUST_PARITY_REPORT.json"
+          path = Path(os.environ["RUNNER_TEMP"]) / "evidence-rust/RUST_PARITY_REPORT.json"
           if not path.exists():
               raise SystemExit(2)
           data = json.loads(path.read_text(encoding="utf-8"))
@@ -216,11 +209,6 @@ jobs:
     name: D - Sage and documented make commands
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      SOURCE_DIR: ${{ runner.temp }}/veyra-upstream
-      WORK_DIR: ${{ runner.temp }}/veyra-sage-work
-      EVIDENCE: ${{ runner.temp }}/evidence-sage
-      SAGE_PLAN: ${{ runner.temp }}/sage-install-plan.txt
     steps:
       - name: Confirm requested SHA
         shell: bash
@@ -238,23 +226,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$EVIDENCE" "$WORK_DIR"
+          mkdir -p "$RUNNER_TEMP/evidence-sage" "$RUNNER_TEMP/veyra-sage-work"
           bash scripts/fetch_upstream.sh \
-            "$SOURCE_DIR" "$EVIDENCE/UPSTREAM_IDENTITY_SAGE.json"
-          git -C "$SOURCE_DIR" archive "$TARGET_SHA" | tar -x -C "$WORK_DIR"
+            "$RUNNER_TEMP/veyra-upstream" \
+            "$RUNNER_TEMP/evidence-sage/UPSTREAM_IDENTITY_SAGE.json"
+          git -C "$RUNNER_TEMP/veyra-upstream" archive "$TARGET_SHA" \
+            | tar -x -C "$RUNNER_TEMP/veyra-sage-work"
 
       - name: Estimate Sage installation cost
         id: sage-plan
         shell: bash
         run: |
           set -u
+          plan="$RUNNER_TEMP/sage-install-plan.txt"
           sudo apt-get update
           set +e
-          timeout 180 sudo apt-get -s install sagemath > "$SAGE_PLAN" 2>&1
+          timeout 180 sudo apt-get -s install sagemath > "$plan" 2>&1
           code=$?
           set -e
           echo "plan_exit=$code" >> "$GITHUB_OUTPUT"
-          estimate=$(python3 - <<'PY'
+          estimate=$(SAGE_PLAN="$plan" python3 - <<'PY'
           import os
           import re
           from pathlib import Path
@@ -284,9 +275,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/sage_make_report.py \
-            --work "$WORK_DIR" \
-            --evidence "$EVIDENCE" \
-            --plan "$SAGE_PLAN" \
+            --work "$RUNNER_TEMP/veyra-sage-work" \
+            --evidence "$RUNNER_TEMP/evidence-sage" \
+            --plan "$RUNNER_TEMP/sage-install-plan.txt" \
             --plan-exit "${{ steps.sage-plan.outputs.plan_exit }}"
 
       - name: Upload sanitized Sage and make evidence
@@ -294,7 +285,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: sage-evidence-d86008e
-          path: ${{ env.EVIDENCE }}
+          path: ${{ runner.temp }}/evidence-sage
           if-no-files-found: error
           retention-days: 7
 
@@ -306,7 +297,7 @@ jobs:
           import json
           import os
           from pathlib import Path
-          path = Path(os.environ["EVIDENCE"]) / "SAGE_MAKE_REPORT.json"
+          path = Path(os.environ["RUNNER_TEMP"]) / "evidence-sage/SAGE_MAKE_REPORT.json"
           if not path.exists():
               raise SystemExit(2)
           data = json.loads(path.read_text(encoding="utf-8"))

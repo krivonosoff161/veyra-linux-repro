@@ -2,7 +2,7 @@
 set -euo pipefail
 
 expected_remote="https://github.com/Justsomebuddy/veyra.git"
-expected_sha="d86008efe115c90fa8c5b41b7ab0255f57421639"
+expected_sha="742dae6a43a1e81d673332c32e006d84dbf2ae82"
 source_dir="${1:?source directory required}"
 identity_json="${2:?identity output required}"
 

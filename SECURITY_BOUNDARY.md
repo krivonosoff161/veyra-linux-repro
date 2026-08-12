@@ -9,7 +9,7 @@ branch.
 ## Fixed upstream identity
 
 - remote: `https://github.com/Justsomebuddy/veyra.git`
-- commit: `d86008efe115c90fa8c5b41b7ab0255f57421639`
+- commit: `742dae6a43a1e81d673332c32e006d84dbf2ae82`
 - checkout: detached, shallow, ephemeral
 - required state after checkout: exact remote, exact HEAD, clean worktree
 
@@ -35,13 +35,14 @@ separate temporary export.
 
 Every non-success is classified as one of:
 
-- `environment_failure`;
-- `toolchain_contract_failure`;
-- `compilation_failure`;
-- `test_failure`;
-- `proof_failure`;
-- `manifest_failure`;
-- `portability_failure`.
+- `PROJECT_DEFECT`;
+- `THEORY_MISMATCH`;
+- `PROOF_GAP`;
+- `CROSS_LANGUAGE_DRIFT`;
+- `TOOLCHAIN_FAILURE`;
+- `WORKFLOW_DEFECT`;
+- `ENVIRONMENT_FAILURE`;
+- `EXPECTED_NEGATIVE_RESULT`.
 
 An evidence aggregation job may run after failed jobs, but it may not change their
 GitHub result or describe them as successful.
@@ -50,4 +51,4 @@ GitHub result or describe them as successful.
 
 Only bounded JSON/Markdown summaries and SHA-256 indexes are uploaded. Raw command
 logs, dependency caches, compiled objects, source exports, `.git`, credentials,
-and upstream archives are excluded. Retention is seven days.
+and upstream archives are excluded. Retention is one day.

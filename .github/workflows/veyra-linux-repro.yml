@@ -1,4 +1,4 @@
-name: Veyra Linux reproducibility baseline
+name: Stage6 Linux verification
 
 on:
   workflow_dispatch:
@@ -6,360 +6,170 @@ on:
       confirm_sha:
         description: Type the exact public upstream SHA
         required: true
-        default: d86008efe115c90fa8c5b41b7ab0255f57421639
+        default: 742dae6a43a1e81d673332c32e006d84dbf2ae82
 
 permissions:
   contents: read
 
 concurrency:
-  group: veyra-linux-repro-baseline
+  group: veyra-stage6-linux-742dae6
   cancel-in-progress: false
 
 env:
-  TARGET_SHA: d86008efe115c90fa8c5b41b7ab0255f57421639
-  EXPECTED_REMOTE: https://github.com/Justsomebuddy/veyra.git
+  TARGET_SHA: 742dae6a43a1e81d673332c32e006d84dbf2ae82
   PYTHONDONTWRITEBYTECODE: "1"
   PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
   PYTHONHASHSEED: "0"
 
 jobs:
-  identity-and-python:
-    name: A - identity and Python
+  python:
+    name: Python bridge, G4, certificate, full suite
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 50
     steps:
       - name: Confirm requested SHA
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
-
-      - name: Checkout technical reporting repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        run: test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
+      - name: Checkout technical repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
           fetch-depth: 1
-
-      - name: Set up exact Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - name: Set up Python 3.11.9
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
-          python-version: "3.11.9"
+          python-version: 3.11.9
           check-latest: false
-
-      - name: Fetch and verify exact public upstream
-        shell: bash
+      - name: Fetch exact upstream
         run: |
-          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/evidence-python"
-          bash scripts/fetch_upstream.sh \
-            "$RUNNER_TEMP/veyra-upstream" \
-            "$RUNNER_TEMP/evidence-python/UPSTREAM_IDENTITY_PYTHON.json"
-
-      - name: Run bounded Python baseline
-        shell: bash
-        run: |
-          set -euo pipefail
-          python scripts/python_baseline.py \
-            --source "$RUNNER_TEMP/veyra-upstream" \
-            --work "$RUNNER_TEMP/veyra-python-work" \
-            --evidence "$RUNNER_TEMP/evidence-python" \
-            --workflow-sha "$GITHUB_SHA"
-
+          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-python/UPSTREAM_IDENTITY_PYTHON.json"
+      - name: Run Stage 6 Python contour
+        run: python scripts/python_stage6.py --source "$RUNNER_TEMP/upstream" --work "$RUNNER_TEMP/python-work" --evidence "$RUNNER_TEMP/evidence-python" --workflow-sha "$GITHUB_SHA"
       - name: Upload sanitized Python evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: python-evidence-d86008e
+          name: stage6-python-742dae6
           path: ${{ runner.temp }}/evidence-python
           if-no-files-found: error
-          retention-days: 7
-
-      - name: Preserve Python failures as job failure
+          retention-days: 1
+      - name: Preserve Python failure
         if: always()
-        shell: bash
-        run: |
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          path = Path(os.environ["RUNNER_TEMP"]) / "evidence-python/PYTEST_SUMMARY.json"
-          if not path.exists():
-              raise SystemExit(2)
-          rows = json.loads(path.read_text(encoding="utf-8"))["results"]
-          raise SystemExit(1 if any(row.get("status") != "passed" for row in rows) else 0)
-          PY
+        run: python -c "import json,os,pathlib,sys;p=pathlib.Path(os.environ['RUNNER_TEMP'])/'evidence-python/PYTHON_STAGE6_SUMMARY.json';d=json.loads(p.read_text());sys.exit(0 if d['status']=='PASS' else 1)"
 
   lean:
-    name: B - Lean exact-source compilation
+    name: Lean exact source compilation
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - name: Confirm requested SHA
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
-
-      - name: Checkout technical reporting repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        run: test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
+      - name: Checkout technical repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-          fetch-depth: 1
-
-      - name: Fetch and verify exact public upstream
-        shell: bash
+      - name: Fetch exact upstream
         run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/evidence-lean"
-          bash scripts/fetch_upstream.sh \
-            "$RUNNER_TEMP/veyra-upstream" \
-            "$RUNNER_TEMP/evidence-lean/UPSTREAM_IDENTITY_LEAN.json"
-
-      - name: Verify tracked contract and compile exact Lean sources
-        shell: bash
+          mkdir -p "$RUNNER_TEMP/evidence-lean" "$RUNNER_TEMP/lean"
+          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-lean/UPSTREAM_IDENTITY_LEAN.json"
+      - name: Download and attest Lean 4.30.0-rc2
+        id: lean-bootstrap
+        continue-on-error: true
         run: |
-          set -euo pipefail
-          python3 scripts/lean_inventory.py \
-            --source "$RUNNER_TEMP/veyra-upstream" \
-            --evidence "$RUNNER_TEMP/evidence-lean"
-
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/lean.tar.zst" https://github.com/leanprover/lean4/releases/download/v4.30.0-rc2/lean-4.30.0-rc2-linux.tar.zst
+          echo "5b51625f154f0a13b37bd892f1d95f79e9fd5b9f0d095b4126215ee2bc8dbe86  $RUNNER_TEMP/lean.tar.zst" | sha256sum --check
+          tar --use-compress-program=unzstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP/lean" --strip-components=1
+      - name: Compile exact Lean inventory
+        if: always()
+        run: python3 scripts/lean_inventory.py --source "$RUNNER_TEMP/upstream" --evidence "$RUNNER_TEMP/evidence-lean" --lean-bin "$RUNNER_TEMP/lean/bin/lean" --workflow-sha "$GITHUB_SHA"
       - name: Upload sanitized Lean evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: lean-evidence-d86008e
+          name: stage6-lean-742dae6
           path: ${{ runner.temp }}/evidence-lean
           if-no-files-found: error
-          retention-days: 7
-
-      - name: Preserve Lean failures as job failure
+          retention-days: 1
+      - name: Preserve Lean failure
         if: always()
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          path = Path(os.environ["RUNNER_TEMP"]) / "evidence-lean/LEAN_DECLARATION_INVENTORY.json"
-          if not path.exists():
-              raise SystemExit(2)
-          data = json.loads(path.read_text(encoding="utf-8"))
-          raise SystemExit(0 if data.get("status") == "COMPILED_SUCCESS" else 1)
-          PY
+        run: python3 -c "import json,os,pathlib,sys;p=pathlib.Path(os.environ['RUNNER_TEMP'])/'evidence-lean/LEAN_DECLARATION_INVENTORY.json';d=json.loads(p.read_text());sys.exit(0 if d['status']=='COMPILED_SUCCESS' else 1)"
 
   rust:
-    name: C - Rust contract, native parity, and integration
+    name: Rust 1.95, MSRV, native parity
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 55
     steps:
       - name: Confirm requested SHA
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
-
-      - name: Checkout technical reporting repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        run: test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
+      - name: Checkout technical repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-          fetch-depth: 1
-
-      - name: Fetch and verify exact public upstream
-        shell: bash
+      - name: Fetch exact upstream
         run: |
-          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/evidence-rust"
-          bash scripts/fetch_upstream.sh \
-            "$RUNNER_TEMP/veyra-upstream" \
-            "$RUNNER_TEMP/evidence-rust/UPSTREAM_IDENTITY_RUST.json"
-
-      - name: Enforce repository-declared Rust toolchain contract
-        shell: bash
+          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-rust/UPSTREAM_IDENTITY_RUST.json"
+      - name: Install exact declared Rust toolchains
+        id: rust-bootstrap
+        continue-on-error: true
         run: |
-          set -euo pipefail
-          python3 scripts/rust_report.py \
-            --source "$RUNNER_TEMP/veyra-upstream" \
-            --evidence "$RUNNER_TEMP/evidence-rust"
-
+          rustup toolchain install 1.95.0 --profile minimal --component rustfmt
+          rustup toolchain install 1.83.0 --profile minimal
+      - name: Run native and parity contour
+        if: always()
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target
+        run: python3 scripts/rust_stage6.py --source "$RUNNER_TEMP/upstream" --evidence "$RUNNER_TEMP/evidence-rust" --workflow-sha "$GITHUB_SHA"
       - name: Upload sanitized Rust evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: rust-evidence-d86008e
+          name: stage6-rust-742dae6
           path: ${{ runner.temp }}/evidence-rust
           if-no-files-found: error
-          retention-days: 7
-
-      - name: Preserve Rust contract failure as job failure
+          retention-days: 1
+      - name: Preserve Rust failure
         if: always()
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          path = Path(os.environ["RUNNER_TEMP"]) / "evidence-rust/RUST_PARITY_REPORT.json"
-          if not path.exists():
-              raise SystemExit(2)
-          data = json.loads(path.read_text(encoding="utf-8"))
-          raise SystemExit(0 if data.get("status") == "PINNED" else 1)
-          PY
-
-  sage-and-make:
-    name: D - Sage and documented make commands
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Confirm requested SHA
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
-
-      - name: Checkout technical reporting repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-
-      - name: Fetch and verify exact public upstream
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/evidence-sage" "$RUNNER_TEMP/veyra-sage-work"
-          bash scripts/fetch_upstream.sh \
-            "$RUNNER_TEMP/veyra-upstream" \
-            "$RUNNER_TEMP/evidence-sage/UPSTREAM_IDENTITY_SAGE.json"
-          git -C "$RUNNER_TEMP/veyra-upstream" archive "$TARGET_SHA" \
-            | tar -x -C "$RUNNER_TEMP/veyra-sage-work"
-
-      - name: Estimate Sage installation cost
-        id: sage-plan
-        shell: bash
-        run: |
-          set -u
-          plan="$RUNNER_TEMP/sage-install-plan.txt"
-          sudo apt-get update
-          set +e
-          timeout 180 sudo apt-get -s install sagemath > "$plan" 2>&1
-          code=$?
-          set -e
-          echo "plan_exit=$code" >> "$GITHUB_OUTPUT"
-          estimate=$(SAGE_PLAN="$plan" python3 - <<'PY'
-          import os
-          import re
-          from pathlib import Path
-          text = Path(os.environ["SAGE_PLAN"]).read_text(errors="replace")
-          matches = re.findall(r"After this operation,\s*([0-9.]+)\s*([kMGT]?B)", text)
-          factors = {"kB": 1/1024, "MB": 1, "GB": 1024, "TB": 1024*1024}
-          if not matches:
-              print("unknown")
-          else:
-              value, unit = matches[-1]
-              print(float(value) * factors.get(unit, 1))
-          PY
-          )
-          echo "projected_mb=$estimate" >> "$GITHUB_OUTPUT"
-
-      - name: Install Sage only inside the bounded runner gate
-        if: steps.sage-plan.outputs.plan_exit == '0' && steps.sage-plan.outputs.projected_mb != 'unknown'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -c "raise SystemExit(0 if float('${{ steps.sage-plan.outputs.projected_mb }}') <= 6000 else 1)"
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y sagemath
-
-      - name: Run documented Sage and make commands
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 scripts/sage_make_report.py \
-            --work "$RUNNER_TEMP/veyra-sage-work" \
-            --evidence "$RUNNER_TEMP/evidence-sage" \
-            --plan "$RUNNER_TEMP/sage-install-plan.txt" \
-            --plan-exit "${{ steps.sage-plan.outputs.plan_exit }}"
-
-      - name: Upload sanitized Sage and make evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: sage-evidence-d86008e
-          path: ${{ runner.temp }}/evidence-sage
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Preserve Sage environment or test failure as job failure
-        if: always()
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          path = Path(os.environ["RUNNER_TEMP"]) / "evidence-sage/SAGE_MAKE_REPORT.json"
-          if not path.exists():
-              raise SystemExit(2)
-          data = json.loads(path.read_text(encoding="utf-8"))
-          failed = data.get("status") != "READY" or any(
-              row.get("status") != "passed" for row in data.get("results", [])
-          )
-          raise SystemExit(1 if failed else 0)
-          PY
+        run: python3 -c "import json,os,pathlib,sys;p=pathlib.Path(os.environ['RUNNER_TEMP'])/'evidence-rust/RUST_PYTHON_PARITY_REPORT.json';d=json.loads(p.read_text());sys.exit(0 if d['status']=='PASS' else 1)"
 
   evidence:
-    name: E - evidence assembly
+    name: Fail-closed evidence assembly
     if: always()
-    needs: [identity-and-python, lean, rust, sage-and-make]
+    needs: [python, lean, rust]
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
-      - name: Checkout technical reporting repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Checkout technical repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-          fetch-depth: 1
-
-      - name: Download sanitized job evidence
+      - name: Download sanitized evidence
+        if: always()
+        continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          path: collected
-          merge-multiple: true
-
-      - name: Build report and SHA-256 index
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 scripts/assemble_evidence.py \
-            --collected collected \
-            --workflow-sha "$GITHUB_SHA" \
-            --run-id "$GITHUB_RUN_ID" \
-            --python-result "${{ needs.identity-and-python.result }}" \
-            --lean-result "${{ needs.lean.result }}" \
-            --rust-result "${{ needs.rust.result }}" \
-            --sage-result "${{ needs.sage-and-make.result }}"
-
-      - name: Upload final sanitized evidence bundle
+          path: inputs
+      - name: Assemble report and hashes
+        if: always()
+        run: python3 scripts/assemble_stage6.py --inputs inputs --collected collected --workflow-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --python-result "${{ needs.python.result }}" --lean-result "${{ needs.lean.result }}" --rust-result "${{ needs.rust.result }}"
+      - name: Upload final sanitized bundle
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: linux-reproducibility-d86008e
+          name: stage6-linux-report-742dae6
           path: collected
           if-no-files-found: error
-          retention-days: 7
-
-      - name: Preserve failed baseline after evidence upload
+          retention-days: 1
+      - name: Preserve producer failures
         if: always()
-        shell: bash
         run: |
-          set -euo pipefail
-          test "${{ needs.identity-and-python.result }}" = success
+          test "${{ needs.python.result }}" = success
           test "${{ needs.lean.result }}" = success
           test "${{ needs.rust.result }}" = success
-          test "${{ needs.sage-and-make.result }}" = success
           test -f collected/RUN_ENVIRONMENT.json
-          test -f collected/PYTEST_SUMMARY.json
+          test -f collected/PYTHON_STAGE6_SUMMARY.json
           test -f collected/LEAN_DECLARATION_INVENTORY.json
-          test -f collected/RUST_PARITY_REPORT.json
-          test -f collected/MANIFEST_RECOMPUTATION.json
-          test -f collected/LINUX_REPRODUCIBILITY_REPORT.md
+          test -f collected/RUST_PYTHON_PARITY_REPORT.json
+          test -f collected/LINUX_STAGE6_REPORT.md
           test -f collected/ARTIFACT_SHA256SUMS.txt
+          python3 -c "import json;d=json.load(open('collected/RUN_ENVIRONMENT.json'));assert d['overall_status']=='PASS' and d['missing']==[] and d['binding_failures']==[]"

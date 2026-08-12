@@ -1,4 +1,4 @@
-name: Stage6 Linux verification
+name: Stage6 targeted Linux causal diagnostic
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: veyra-stage6-linux-742dae6
+  group: veyra-stage6-targeted-diagnostic-742dae6
   cancel-in-progress: false
 
 env:
@@ -22,10 +22,10 @@ env:
   PYTHONHASHSEED: "0"
 
 jobs:
-  python:
-    name: Python bridge, G4, certificate, full suite
+  python-diagnostic:
+    name: Python certificate and pytest causal diagnostic
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 40
     steps:
       - name: Confirm requested SHA
         run: test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
@@ -42,25 +42,33 @@ jobs:
       - name: Fetch exact upstream
         run: |
           mkdir -p "$RUNNER_TEMP/evidence-python"
-          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-python/UPSTREAM_IDENTITY_PYTHON.json"
-      - name: Run Stage 6 Python contour
-        run: python scripts/python_stage6.py --source "$RUNNER_TEMP/upstream" --work "$RUNNER_TEMP/python-work" --evidence "$RUNNER_TEMP/evidence-python" --workflow-sha "$GITHUB_SHA"
-      - name: Upload sanitized Python evidence
+          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-python/UPSTREAM_IDENTITY_DIAGNOSTIC_PYTHON.json"
+      - name: Run targeted Python diagnostic
+        run: >-
+          python scripts/diagnose_python.py
+          --source "$RUNNER_TEMP/upstream"
+          --work "$RUNNER_TEMP/python-diagnostic-work"
+          --evidence "$RUNNER_TEMP/evidence-python"
+          --workflow-sha "$GITHUB_SHA"
+          --run-id "$GITHUB_RUN_ID"
+      - name: Upload sanitized Python diagnostic
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stage6-python-742dae6
+          name: stage6-targeted-python-742dae6
           path: ${{ runner.temp }}/evidence-python
           if-no-files-found: error
           retention-days: 1
-      - name: Preserve Python failure
+      - name: Require complete Python reporter
         if: always()
-        run: python -c "import json,os,pathlib,sys;p=pathlib.Path(os.environ['RUNNER_TEMP'])/'evidence-python/PYTHON_STAGE6_SUMMARY.json';d=json.loads(p.read_text());sys.exit(0 if d['status']=='PASS' else 1)"
+        run: |
+          test -f "$RUNNER_TEMP/evidence-python/PYTHON_CAUSAL_DIAGNOSTIC.json"
+          test -f "$RUNNER_TEMP/evidence-python/RUN_ENVIRONMENT_DIAGNOSTIC_PYTHON.json"
 
-  lean:
-    name: Lean exact source compilation
+  rust-diagnostic:
+    name: Rust all-target and focused causal diagnostic
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - name: Confirm requested SHA
         run: test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
@@ -68,74 +76,42 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - name: Fetch exact upstream
-        run: |
-          mkdir -p "$RUNNER_TEMP/evidence-lean" "$RUNNER_TEMP/lean"
-          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-lean/UPSTREAM_IDENTITY_LEAN.json"
-      - name: Download and attest Lean 4.30.0-rc2
-        id: lean-bootstrap
-        continue-on-error: true
-        run: |
-          curl --fail --location --retry 3 -o "$RUNNER_TEMP/lean.tar.zst" https://github.com/leanprover/lean4/releases/download/v4.30.0-rc2/lean-4.30.0-rc2-linux.tar.zst
-          echo "5b51625f154f0a13b37bd892f1d95f79e9fd5b9f0d095b4126215ee2bc8dbe86  $RUNNER_TEMP/lean.tar.zst" | sha256sum --check
-          tar --use-compress-program=unzstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP/lean" --strip-components=1
-      - name: Compile exact Lean inventory
-        if: always()
-        run: python3 scripts/lean_inventory.py --source "$RUNNER_TEMP/upstream" --evidence "$RUNNER_TEMP/evidence-lean" --lean-bin "$RUNNER_TEMP/lean/bin/lean" --workflow-sha "$GITHUB_SHA"
-      - name: Upload sanitized Lean evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: stage6-lean-742dae6
-          path: ${{ runner.temp }}/evidence-lean
-          if-no-files-found: error
-          retention-days: 1
-      - name: Preserve Lean failure
-        if: always()
-        run: python3 -c "import json,os,pathlib,sys;p=pathlib.Path(os.environ['RUNNER_TEMP'])/'evidence-lean/LEAN_DECLARATION_INVENTORY.json';d=json.loads(p.read_text());sys.exit(0 if d['status']=='COMPILED_SUCCESS' else 1)"
-
-  rust:
-    name: Rust 1.95, MSRV, native parity
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    steps:
-      - name: Confirm requested SHA
-        run: test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
-      - name: Checkout technical repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          persist-credentials: false
+          fetch-depth: 1
       - name: Fetch exact upstream
         run: |
           mkdir -p "$RUNNER_TEMP/evidence-rust"
-          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-rust/UPSTREAM_IDENTITY_RUST.json"
-      - name: Install exact declared Rust toolchains
+          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-rust/UPSTREAM_IDENTITY_DIAGNOSTIC_RUST.json"
+      - name: Install exact declared Rust toolchain
         id: rust-bootstrap
         continue-on-error: true
-        run: |
-          rustup toolchain install 1.95.0 --profile minimal --component rustfmt
-          rustup toolchain install 1.83.0 --profile minimal
-      - name: Run native and parity contour
+        run: rustup toolchain install 1.95.0 --profile minimal
+      - name: Run targeted Rust diagnostic
         if: always()
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target
-        run: python3 scripts/rust_stage6.py --source "$RUNNER_TEMP/upstream" --evidence "$RUNNER_TEMP/evidence-rust" --workflow-sha "$GITHUB_SHA"
-      - name: Upload sanitized Rust evidence
+        run: >-
+          python3 scripts/diagnose_rust.py
+          --source "$RUNNER_TEMP/upstream"
+          --work "$RUNNER_TEMP/rust-diagnostic-work"
+          --evidence "$RUNNER_TEMP/evidence-rust"
+          --workflow-sha "$GITHUB_SHA"
+          --run-id "$GITHUB_RUN_ID"
+      - name: Upload sanitized Rust diagnostic
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stage6-rust-742dae6
+          name: stage6-targeted-rust-742dae6
           path: ${{ runner.temp }}/evidence-rust
           if-no-files-found: error
           retention-days: 1
-      - name: Preserve Rust failure
+      - name: Require complete Rust reporter
         if: always()
-        run: python3 -c "import json,os,pathlib,sys;p=pathlib.Path(os.environ['RUNNER_TEMP'])/'evidence-rust/RUST_PYTHON_PARITY_REPORT.json';d=json.loads(p.read_text());sys.exit(0 if d['status']=='PASS' else 1)"
+        run: |
+          test -f "$RUNNER_TEMP/evidence-rust/RUST_CAUSAL_DIAGNOSTIC.json"
+          test -f "$RUNNER_TEMP/evidence-rust/RUN_ENVIRONMENT_DIAGNOSTIC_RUST.json"
 
   evidence:
-    name: Fail-closed evidence assembly
+    name: Fail-closed targeted evidence assembly
     if: always()
-    needs: [python, lean, rust]
+    needs: [python-diagnostic, rust-diagnostic]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -143,33 +119,35 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
-      - name: Download sanitized evidence
+          fetch-depth: 1
+      - name: Download sanitized producer evidence
         if: always()
         continue-on-error: true
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           path: inputs
-      - name: Assemble report and hashes
+      - name: Assemble bound diagnostic report
         if: always()
-        run: python3 scripts/assemble_stage6.py --inputs inputs --collected collected --workflow-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --python-result "${{ needs.python.result }}" --lean-result "${{ needs.lean.result }}" --rust-result "${{ needs.rust.result }}"
-      - name: Upload final sanitized bundle
+        run: >-
+          python3 scripts/assemble_diagnostic.py
+          --inputs inputs
+          --collected collected
+          --workflow-sha "$GITHUB_SHA"
+          --run-id "$GITHUB_RUN_ID"
+      - name: Upload final sanitized diagnostic bundle
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stage6-linux-report-742dae6
+          name: stage6-targeted-diagnostic-report-742dae6
           path: collected
           if-no-files-found: error
           retention-days: 1
-      - name: Preserve producer failures
+      - name: Require complete bound evidence
         if: always()
         run: |
-          test "${{ needs.python.result }}" = success
-          test "${{ needs.lean.result }}" = success
-          test "${{ needs.rust.result }}" = success
-          test -f collected/RUN_ENVIRONMENT.json
-          test -f collected/PYTHON_STAGE6_SUMMARY.json
-          test -f collected/LEAN_DECLARATION_INVENTORY.json
-          test -f collected/RUST_PYTHON_PARITY_REPORT.json
-          test -f collected/LINUX_STAGE6_REPORT.md
+          test "${{ needs.python-diagnostic.result }}" = success
+          test "${{ needs.rust-diagnostic.result }}" = success
+          test -f collected/PYTHON_CAUSAL_DIAGNOSTIC.json
+          test -f collected/RUST_CAUSAL_DIAGNOSTIC.json
+          test -f collected/DIAGNOSTIC_REPORT.md
           test -f collected/ARTIFACT_SHA256SUMS.txt
-          python3 -c "import json;d=json.load(open('collected/RUN_ENVIRONMENT.json'));assert d['overall_status']=='PASS' and d['missing']==[] and d['binding_failures']==[]"

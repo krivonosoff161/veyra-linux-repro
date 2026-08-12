@@ -1,29 +1,21 @@
-# Veyra Linux Reproducibility Gate
+# Veyra targeted Linux causal diagnostic
 
-This public technical repository independently replays the public repository
-[`Justsomebuddy/veyra`](https://github.com/Justsomebuddy/veyra) on GitHub-hosted
-Ubuntu runners.
-
-It is not a fork and contains no Veyra source code. The workflow fetches the exact
-public commit below into an ephemeral runner directory:
+This public technical repository independently diagnoses four previously observed
+negative results from public [`Justsomebuddy/veyra`](https://github.com/Justsomebuddy/veyra)
+at the exact commit:
 
 `742dae6a43a1e81d673332c32e006d84dbf2ae82`
 
-The only supported trigger is manual `workflow_dispatch`. The baseline records
-environment, Python, Lean, Rust, independent bridge/G4, manifest, and provenance evidence.
-Failures remain failures; the workflow never repairs or pushes upstream source.
+The manual workflow diagnoses only:
 
-See [SECURITY_BOUNDARY.md](SECURITY_BOUNDARY.md) for the authority and data
-boundary.
+- the Python certificate entrypoint;
+- unrestricted Python pytest collection/first failure;
+- Rust `cargo test --locked --all-targets`;
+- eleven named Rust synthesis, custody, and replay targets.
 
-## Evidence boundary
+It begins with minimal reproductions, records bounded sanitized causal evidence,
+and does not repair or push upstream source. A diagnostic classification is not
+a theorem or an automatic defect verdict.
 
-- A passing test is evidence only for that executed test surface.
-- A Lean declaration is marked compiled only when its exact containing source file
-  compiles successfully with the tracked Lean contract.
-- Source presence is not compilation success.
-- Rust uses the tracked 1.95.0 toolchain and separately checks the declared 1.83 MSRV.
-- No result is a novelty judgment or an automatic theorem-status promotion.
-
-Artifact retention is one day. No upstream source archive or raw test log is
-uploaded.
+See [SECURITY_BOUNDARY.md](SECURITY_BOUNDARY.md). Artifact retention is one day.
+No upstream source archive, raw unbounded log, secret, or private path is uploaded.

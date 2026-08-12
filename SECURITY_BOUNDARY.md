@@ -1,54 +1,41 @@
 # Security and authority boundary
 
-## Repository purpose
+## Fixed identity
 
-This repository may only reproduce public `Justsomebuddy/veyra` evidence on
-GitHub-hosted Linux runners. It must not become a development fork or a repair
-branch.
+- public upstream: `https://github.com/Justsomebuddy/veyra.git`;
+- exact commit: `742dae6a43a1e81d673332c32e006d84dbf2ae82`;
+- GitHub-hosted runner: `ubuntu-24.04`;
+- fetched checkout: detached, shallow, exact, and required clean.
 
-## Fixed upstream identity
+Any identity mismatch fails closed. Test execution uses a disposable archive
+export, while the fetched Git checkout remains unchanged.
 
-- remote: `https://github.com/Justsomebuddy/veyra.git`
-- commit: `742dae6a43a1e81d673332c32e006d84dbf2ae82`
-- checkout: detached, shallow, ephemeral
-- required state after checkout: exact remote, exact HEAD, clean worktree
+## Authority
 
-Any identity mismatch fails closed before tests or tool installation.
-
-## Workflow authority
-
-- trigger: `workflow_dispatch` only;
-- token permission: `contents: read` only;
+- trigger: manual `workflow_dispatch` only;
+- permissions: `contents: read` only;
 - checkout credentials are not persisted;
-- no secrets, environments, deployments, releases, packages, PRs, issues, or
-  comments;
+- no secrets, `.env`, deployments, releases, packages, PRs, issues, comments,
+  commits, workflow-generated pushes, or upstream repairs;
 - no `pull_request_target`;
-- no workflow-generated commit or push;
-- no upstream modification or automatic repair;
-- no private data, `.env`, unrelated artifacts, or full source archive uploads.
+- no private or unrelated project data.
 
-Ephemeral dependency/tool installations are permitted only on the GitHub-hosted
-runner. The upstream checkout remains unchanged; mutable build/test work runs in a
-separate temporary export.
+## Diagnostic evidence
 
-## Evidence classification
-
-Every non-success is classified as one of:
+Each command record includes its exact placeholder-normalized command, exit code,
+failing IDs, first causal exception, immediate bounded chain, sanitized bounded
+stdout/stderr, and a SHA-256 digest. Allowed classifications are:
 
 - `PROJECT_DEFECT`;
-- `THEORY_MISMATCH`;
-- `PROOF_GAP`;
-- `CROSS_LANGUAGE_DRIFT`;
-- `TOOLCHAIN_FAILURE`;
 - `WORKFLOW_DEFECT`;
+- `TOOLCHAIN_FAILURE`;
 - `ENVIRONMENT_FAILURE`;
-- `EXPECTED_NEGATIVE_RESULT`.
+- `EXPECTED_NEGATIVE_RESULT`;
+- `CROSS_LANGUAGE_DRIFT`;
+- `PROOF_GAP`;
+- `UNKNOWN`.
 
-An evidence aggregation job may run after failed jobs, but it may not change their
-GitHub result or describe them as successful.
-
-## Artifact policy
-
-Only bounded JSON/Markdown summaries and SHA-256 indexes are uploaded. Raw command
-logs, dependency caches, compiled objects, source exports, `.git`, credentials,
-and upstream archives are excluded. Retention is one day.
+The final assembly rejects missing, duplicate, stale-SHA, wrong-workflow, and
+wrong-run evidence. Uploaded artifacts contain no source archive, dependency
+cache, compiled object, `.git`, credential, or unbounded raw log. Retention is
+one day.

@@ -39,3 +39,8 @@ The final assembly rejects missing, duplicate, stale-SHA, wrong-workflow, and
 wrong-run evidence. Uploaded artifacts contain no source archive, dependency
 cache, compiled object, `.git`, credential, or unbounded raw log. Retention is
 one day.
+
+Post-diagnostic workflow repairs remain unexecuted. The exact Lean archive is
+accepted only after its authoritative SHA-256 check, and the selector shim accepts
+only the tracked Lean 4.30.0-rc2 invocation. A new dispatch is forbidden without a
+new owner gate.

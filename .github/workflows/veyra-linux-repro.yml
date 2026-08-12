@@ -43,6 +43,15 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/evidence-python"
           bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-python/UPSTREAM_IDENTITY_DIAGNOSTIC_PYTHON.json"
+      - name: Provide exact attested Lean selector for certificates
+        run: |
+          mkdir -p "$RUNNER_TEMP/exact-lean" "$RUNNER_TEMP/exact-bin"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/lean.tar.zst" https://github.com/leanprover/lean4/releases/download/v4.30.0-rc2/lean-4.30.0-rc2-linux.tar.zst
+          echo "5b51625f154f0a13b37bd892f1d95f79e9fd5b9f0d095b4126215ee2bc8dbe86  $RUNNER_TEMP/lean.tar.zst" | sha256sum --check
+          tar --use-compress-program=unzstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP/exact-lean" --strip-components=1
+          install -m 0755 scripts/elan_exact_shim.sh "$RUNNER_TEMP/exact-bin/elan"
+          echo "$RUNNER_TEMP/exact-bin" >> "$GITHUB_PATH"
+          echo "VEYRA_EXACT_LEAN_BIN=$RUNNER_TEMP/exact-lean/bin/lean" >> "$GITHUB_ENV"
       - name: Run targeted Python diagnostic
         run: >-
           python scripts/diagnose_python.py
@@ -64,7 +73,6 @@ jobs:
         run: |
           test -f "$RUNNER_TEMP/evidence-python/PYTHON_CAUSAL_DIAGNOSTIC.json"
           test -f "$RUNNER_TEMP/evidence-python/RUN_ENVIRONMENT_DIAGNOSTIC_PYTHON.json"
-
   rust-diagnostic:
     name: Rust all-target and focused causal diagnostic
     runs-on: ubuntu-24.04

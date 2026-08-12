@@ -184,20 +184,50 @@ def main() -> int:
 
     install = run_command(
         "primary_dependency_install",
-        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--no-cache-dir", ".[dev]"],
-        ["python", "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--no-cache-dir", ".[dev]"],
+        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--no-cache-dir", "--no-deps", "-r", "requirements/ci-py311.txt"],
+        ["python", "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--no-cache-dir", "--no-deps", "-r", "requirements/ci-py311.txt"],
         args.work,
         env,
         replacements,
         900,
     )
     commands.append(install)
+    package_install = run_command(
+        "primary_package_install",
+        [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--no-cache-dir", "--no-build-isolation", "--no-deps", "."],
+        ["python", "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "--no-cache-dir", "--no-build-isolation", "--no-deps", "."],
+        args.work,
+        env,
+        replacements,
+        600,
+    )
+    commands.append(package_install)
+    git_init = run_command(
+        "ephemeral_git_metadata_init",
+        ["git", "init", "--quiet"],
+        ["git", "init", "--quiet"],
+        args.work,
+        env,
+        replacements,
+        60,
+    )
+    commands.append(git_init)
+    git_index = run_command(
+        "ephemeral_git_metadata_index",
+        ["git", "add", "--all"],
+        ["git", "add", "--all"],
+        args.work,
+        env,
+        replacements,
+        120,
+    )
+    commands.append(git_index)
 
     certificate: dict[str, object] | None = None
     collect: dict[str, object] | None = None
     first_failure: dict[str, object] | None = None
     focused: dict[str, object] | None = None
-    if install["exit_code"] == 0:
+    if install["exit_code"] == 0 and package_install["exit_code"] == 0 and git_init["exit_code"] == 0 and git_index["exit_code"] == 0:
         certificate = run_command(
             "certificate_entrypoint_minimal",
             [sys.executable, "scripts/certify_veyra.py"],

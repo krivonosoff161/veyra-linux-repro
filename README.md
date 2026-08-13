@@ -1,27 +1,29 @@
-# Veyra targeted Linux causal diagnostic
+# Veyra Stage 6 post-fix technical closure
 
-This public technical repository independently diagnoses four previously observed
-negative results from public [`Justsomebuddy/veyra`](https://github.com/Justsomebuddy/veyra)
-at the exact commit:
+This public technical repository runs one owner-authorized manual Linux validation
+for public [`Justsomebuddy/veyra`](https://github.com/Justsomebuddy/veyra) at the
+exact commit:
 
-`742dae6a43a1e81d673332c32e006d84dbf2ae82`
+`a31eb698621324283643c71080e5d548c1b3cd20`
 
-The manual workflow diagnoses only:
+The workflow has two independent purposes:
 
-- the Python certificate entrypoint;
-- unrestricted Python pytest collection/first failure;
-- Rust `cargo test --locked --all-targets`;
-- eleven named Rust synthesis, custody, and replay targets.
+- close the previously diagnosed Python workflow defects by using the tracked
+  pinned requirements, an SHA-attested exact Lean selector, and disposable Git
+  index metadata;
+- reproduce the Rust `CARGO_TARGET_DIR` integration-test defect twice on clean
+  exports, verify its order dependence, apply the exact local review patch tree,
+  and run the required Rust 1.95/MSRV/focused/all-target gates.
 
-It begins with minimal reproductions, records bounded sanitized causal evidence,
-and does not repair or push upstream source. A diagnostic classification is not
-a theorem or an automatic defect verdict.
+The Rust patch changes only
+`vam/native/tests/observer_worker_replay.rs`; it is applied ephemerally and is
+not committed, pushed, or proposed to upstream by the workflow. The declared
+local patch commit is `7317590236c8482e0d8b9cc894c80bca8402b5d9`, and the
+required patched tree is `ed2753c4eeea00f79b44f9fb32e837466f42b704`.
 
-Run `31628442786` exposed two technical Python-lane defects. The branch now uses
-the tracked pinned Python requirements, supplies an SHA-attested exact Lean
-selector, and creates Git index metadata inside the disposable export for tests
-whose contract explicitly inspects tracked paths. These post-diagnostic changes
-have not been dispatched; another run requires a new owner gate.
+Triggering is manual `workflow_dispatch` only. Artifact retention is one day.
+Only bounded sanitized JSON, Markdown, and SHA-256 evidence is uploaded; no
+upstream source archive, build cache, raw unbounded log, secret, or private path
+is retained. A second post-fix run requires a new owner gate.
 
-See [SECURITY_BOUNDARY.md](SECURITY_BOUNDARY.md). Artifact retention is one day.
-No upstream source archive, raw unbounded log, secret, or private path is uploaded.
+See [SECURITY_BOUNDARY.md](SECURITY_BOUNDARY.md).

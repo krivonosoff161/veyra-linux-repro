@@ -1,4 +1,4 @@
-name: Stage6 targeted Linux causal diagnostic
+name: Stage6 post-fix technical closure
 
 on:
   workflow_dispatch:
@@ -6,29 +6,40 @@ on:
       confirm_sha:
         description: Type the exact public upstream SHA
         required: true
-        default: 742dae6a43a1e81d673332c32e006d84dbf2ae82
+        default: a31eb698621324283643c71080e5d548c1b3cd20
+      confirm_patch_tree:
+        description: Type the exact local repair tree SHA
+        required: true
+        default: ed2753c4eeea00f79b44f9fb32e837466f42b704
 
 permissions:
   contents: read
 
 concurrency:
-  group: veyra-stage6-targeted-diagnostic-742dae6
+  group: veyra-stage6-post-fix-a31eb69
   cancel-in-progress: false
 
 env:
-  TARGET_SHA: 742dae6a43a1e81d673332c32e006d84dbf2ae82
+  TARGET_SHA: a31eb698621324283643c71080e5d548c1b3cd20
+  PROBLEM_BLOB: 0ea06c89962da5210c3848ae74875849c7f72bda
+  PATCH_PARENT: a31eb698621324283643c71080e5d548c1b3cd20
+  PATCH_COMMIT: 7317590236c8482e0d8b9cc894c80bca8402b5d9
+  PATCH_TREE: ed2753c4eeea00f79b44f9fb32e837466f42b704
+  PATCH_OUTPUT_BLOB: e3080ce1106136a46b6cd761902d38d381d5ad8a
   PYTHONDONTWRITEBYTECODE: "1"
   PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
   PYTHONHASHSEED: "0"
 
 jobs:
-  python-diagnostic:
-    name: Python certificate and pytest causal diagnostic
+  python-post-fix:
+    name: Close Python workflow defects
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 180
     steps:
-      - name: Confirm requested SHA
-        run: test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
+      - name: Confirm exact subject and patch tree
+        run: |
+          test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
+          test "${{ inputs.confirm_patch_tree }}" = "$PATCH_TREE"
       - name: Checkout technical repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -39,89 +50,113 @@ jobs:
         with:
           python-version: 3.11.9
           check-latest: false
-      - name: Fetch exact upstream
+      - name: Fetch exact clean upstream
         run: |
           mkdir -p "$RUNNER_TEMP/evidence-python"
-          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-python/UPSTREAM_IDENTITY_DIAGNOSTIC_PYTHON.json"
-      - name: Provide exact attested Lean selector for certificates
+          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-python/UPSTREAM_IDENTITY_POST_FIX_PYTHON.json"
+      - name: Provide exact SHA-attested Lean selector
+        id: lean-bootstrap
+        continue-on-error: true
         run: |
-          mkdir -p "$RUNNER_TEMP/exact-lean" "$RUNNER_TEMP/exact-bin"
-          curl --fail --location --retry 3 -o "$RUNNER_TEMP/lean.tar.zst" https://github.com/leanprover/lean4/releases/download/v4.30.0-rc2/lean-4.30.0-rc2-linux.tar.zst
+          mkdir -p "$RUNNER_TEMP/exact-lean" "$RUNNER_TEMP/exact-bin" "$RUNNER_TEMP/elan-home/toolchains"
+          curl --proto '=https' --tlsv1.2 --fail --location --retry 3 -o "$RUNNER_TEMP/elan.tar.gz" https://github.com/leanprover/elan/releases/download/v4.2.3/elan-x86_64-unknown-linux-gnu.tar.gz
+          echo "df0b2b3a439961ffcbb3985214365ffe40f49bc871df04dff268c7d8e21ca8b2  $RUNNER_TEMP/elan.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP/exact-bin"
+          echo "19d38963260cfb376f1aab0f0fbcf4e80ec25c8bd0ba3b1797d95141d56ec55a  $RUNNER_TEMP/exact-bin/elan-init" | sha256sum --check
+          cp "$RUNNER_TEMP/exact-bin/elan-init" "$RUNNER_TEMP/exact-bin/elan"
+          curl --proto '=https' --tlsv1.2 --fail --location --retry 3 -o "$RUNNER_TEMP/lean.tar.zst" https://github.com/leanprover/lean4/releases/download/v4.30.0-rc2/lean-4.30.0-rc2-linux.tar.zst
           echo "5b51625f154f0a13b37bd892f1d95f79e9fd5b9f0d095b4126215ee2bc8dbe86  $RUNNER_TEMP/lean.tar.zst" | sha256sum --check
           tar --use-compress-program=unzstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP/exact-lean" --strip-components=1
-          install -m 0755 scripts/elan_exact_shim.sh "$RUNNER_TEMP/exact-bin/elan"
+          echo "3e0d0d3d801675359f2d4cf9815bfdb417b20b92fdd9d48b3b14c95bbae28bbf  $RUNNER_TEMP/exact-lean/bin/lean" | sha256sum --check
+          ln -s "$RUNNER_TEMP/exact-lean" "$RUNNER_TEMP/elan-home/toolchains/leanprover--lean4---v4.30.0-rc2"
           echo "$RUNNER_TEMP/exact-bin" >> "$GITHUB_PATH"
-          echo "VEYRA_EXACT_LEAN_BIN=$RUNNER_TEMP/exact-lean/bin/lean" >> "$GITHUB_ENV"
-      - name: Run targeted Python diagnostic
+          echo "ELAN_HOME=$RUNNER_TEMP/elan-home" >> "$GITHUB_ENV"
+      - name: Run Python post-fix validation
+        if: always()
         run: >-
-          python scripts/diagnose_python.py
+          python scripts/postfix_python.py
           --source "$RUNNER_TEMP/upstream"
-          --work "$RUNNER_TEMP/python-diagnostic-work"
+          --work "$RUNNER_TEMP/python-post-fix-work"
           --evidence "$RUNNER_TEMP/evidence-python"
+          --target-sha "$TARGET_SHA"
           --workflow-sha "$GITHUB_SHA"
           --run-id "$GITHUB_RUN_ID"
-      - name: Upload sanitized Python diagnostic
+      - name: Upload sanitized Python evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stage6-targeted-python-742dae6
+          name: stage6-post-fix-python-a31eb69
           path: ${{ runner.temp }}/evidence-python
           if-no-files-found: error
           retention-days: 1
-      - name: Require complete Python reporter
+      - name: Require complete Python producer evidence
         if: always()
         run: |
-          test -f "$RUNNER_TEMP/evidence-python/PYTHON_CAUSAL_DIAGNOSTIC.json"
-          test -f "$RUNNER_TEMP/evidence-python/RUN_ENVIRONMENT_DIAGNOSTIC_PYTHON.json"
-  rust-diagnostic:
-    name: Rust all-target and focused causal diagnostic
+          test -f "$RUNNER_TEMP/evidence-python/POST_FIX_PYTHON_VALIDATION.json"
+          test -f "$RUNNER_TEMP/evidence-python/RUN_ENVIRONMENT_POST_FIX_PYTHON.json"
+
+  rust-post-fix:
+    name: Reproduce and validate Rust repair
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 180
     steps:
-      - name: Confirm requested SHA
-        run: test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
+      - name: Confirm exact subject and patch tree
+        run: |
+          test "${{ inputs.confirm_sha }}" = "$TARGET_SHA"
+          test "${{ inputs.confirm_patch_tree }}" = "$PATCH_TREE"
       - name: Checkout technical repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
           fetch-depth: 1
-      - name: Fetch exact upstream
+      - name: Fetch exact clean upstream
         run: |
           mkdir -p "$RUNNER_TEMP/evidence-rust"
-          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-rust/UPSTREAM_IDENTITY_DIAGNOSTIC_RUST.json"
-      - name: Install exact declared Rust toolchain
-        id: rust-bootstrap
+          bash scripts/fetch_upstream.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/evidence-rust/UPSTREAM_IDENTITY_POST_FIX_RUST.json"
+      - name: Install exact declared Rust 1.95 toolchain
+        id: rust-195-bootstrap
         continue-on-error: true
-        run: rustup toolchain install 1.95.0 --profile minimal
-      - name: Run targeted Rust diagnostic
+        run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt
+      - name: Install exact declared MSRV toolchain
+        id: rust-183-bootstrap
+        continue-on-error: true
+        run: rustup toolchain install 1.83.0 --profile minimal
+      - name: Run causal reproduction and repair validation
         if: always()
         run: >-
-          python3 scripts/diagnose_rust.py
+          python3 scripts/postfix_rust.py
           --source "$RUNNER_TEMP/upstream"
-          --work "$RUNNER_TEMP/rust-diagnostic-work"
+          --work "$RUNNER_TEMP/rust-post-fix-work"
           --evidence "$RUNNER_TEMP/evidence-rust"
+          --target-sha "$TARGET_SHA"
+          --patch-parent "$PATCH_PARENT"
+          --patch-commit "$PATCH_COMMIT"
+          --patch-tree "$PATCH_TREE"
+          --input-blob "$PROBLEM_BLOB"
+          --output-blob "$PATCH_OUTPUT_BLOB"
           --workflow-sha "$GITHUB_SHA"
           --run-id "$GITHUB_RUN_ID"
-      - name: Upload sanitized Rust diagnostic
+      - name: Upload sanitized Rust evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stage6-targeted-rust-742dae6
+          name: stage6-post-fix-rust-a31eb69
           path: ${{ runner.temp }}/evidence-rust
           if-no-files-found: error
           retention-days: 1
-      - name: Require complete Rust reporter
+      - name: Require complete Rust producer evidence
         if: always()
         run: |
-          test -f "$RUNNER_TEMP/evidence-rust/RUST_CAUSAL_DIAGNOSTIC.json"
-          test -f "$RUNNER_TEMP/evidence-rust/RUN_ENVIRONMENT_DIAGNOSTIC_RUST.json"
+          test -f "$RUNNER_TEMP/evidence-rust/POST_FIX_RUST_VALIDATION.json"
+          test -f "$RUNNER_TEMP/evidence-rust/RUN_ENVIRONMENT_POST_FIX_RUST.json"
+          test -f "$RUNNER_TEMP/evidence-rust/PATCH_MANIFEST.json"
 
   evidence:
-    name: Fail-closed targeted evidence assembly
+    name: Fail-closed post-fix evidence assembly
     if: always()
-    needs: [python-diagnostic, rust-diagnostic]
+    needs: [python-post-fix, rust-post-fix]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout technical repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -134,28 +169,32 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           path: inputs
-      - name: Assemble bound diagnostic report
+      - name: Assemble bound post-fix report
         if: always()
         run: >-
-          python3 scripts/assemble_diagnostic.py
+          python3 scripts/assemble_postfix.py
           --inputs inputs
           --collected collected
+          --target-sha "$TARGET_SHA"
+          --patch-commit "$PATCH_COMMIT"
+          --patch-tree "$PATCH_TREE"
           --workflow-sha "$GITHUB_SHA"
           --run-id "$GITHUB_RUN_ID"
-      - name: Upload final sanitized diagnostic bundle
+      - name: Upload final sanitized post-fix bundle
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: stage6-targeted-diagnostic-report-742dae6
+          name: stage6-post-fix-report-a31eb69
           path: collected
           if-no-files-found: error
           retention-days: 1
-      - name: Require complete bound evidence
+      - name: Require green producers and complete bound evidence
         if: always()
         run: |
-          test "${{ needs.python-diagnostic.result }}" = success
-          test "${{ needs.rust-diagnostic.result }}" = success
-          test -f collected/PYTHON_CAUSAL_DIAGNOSTIC.json
-          test -f collected/RUST_CAUSAL_DIAGNOSTIC.json
-          test -f collected/DIAGNOSTIC_REPORT.md
+          test "${{ needs.python-post-fix.result }}" = success
+          test "${{ needs.rust-post-fix.result }}" = success
+          test -f collected/POST_FIX_PYTHON_VALIDATION.json
+          test -f collected/POST_FIX_RUST_VALIDATION.json
+          test -f collected/PATCH_MANIFEST.json
+          test -f collected/POST_FIX_LINUX_REPORT.md
           test -f collected/ARTIFACT_SHA256SUMS.txt

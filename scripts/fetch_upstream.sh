@@ -2,7 +2,9 @@
 set -euo pipefail
 
 expected_remote="https://github.com/Justsomebuddy/veyra.git"
-expected_sha="742dae6a43a1e81d673332c32e006d84dbf2ae82"
+expected_sha="${TARGET_SHA:?TARGET_SHA is required}"
+expected_problem_blob="${PROBLEM_BLOB:?PROBLEM_BLOB is required}"
+problem_file="vam/native/tests/observer_worker_replay.rs"
 source_dir="${1:?source directory required}"
 identity_json="${2:?identity output required}"
 
@@ -16,14 +18,17 @@ git -C "$source_dir" checkout --quiet --detach FETCH_HEAD
 actual_remote="$(git -C "$source_dir" remote get-url origin)"
 actual_sha="$(git -C "$source_dir" rev-parse HEAD)"
 dirty="$(git -C "$source_dir" status --porcelain)"
+actual_problem_blob="$(git -C "$source_dir" rev-parse "HEAD:$problem_file")"
 
 test "$actual_remote" = "$expected_remote"
 test "$actual_sha" = "$expected_sha"
 test -z "$dirty"
+test "$actual_problem_blob" = "$expected_problem_blob"
 
 SOURCE_DIR="$source_dir" IDENTITY_JSON="$identity_json" \
 EXPECTED_REMOTE="$expected_remote" EXPECTED_SHA="$expected_sha" \
-ACTUAL_REMOTE="$actual_remote" ACTUAL_SHA="$actual_sha" python3 - <<'PY'
+ACTUAL_REMOTE="$actual_remote" ACTUAL_SHA="$actual_sha" \
+ACTUAL_PROBLEM_BLOB="$actual_problem_blob" python3 - <<'PY'
 import json
 import os
 import subprocess
@@ -35,6 +40,8 @@ payload = {
     "actual_remote": os.environ["ACTUAL_REMOTE"],
     "expected_sha": os.environ["EXPECTED_SHA"],
     "actual_sha": os.environ["ACTUAL_SHA"],
+    "problem_file": "vam/native/tests/observer_worker_replay.rs",
+    "problem_blob": os.environ["ACTUAL_PROBLEM_BLOB"],
     "dirty": False,
     "commit_timestamp": subprocess.run(
         ["git", "-C", str(source), "show", "-s", "--format=%cI", "HEAD"],

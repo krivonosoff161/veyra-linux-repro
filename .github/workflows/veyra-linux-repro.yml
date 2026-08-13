@@ -69,7 +69,6 @@ jobs:
           tar --use-compress-program=unzstd -xf "$RUNNER_TEMP/lean.tar.zst" -C "$RUNNER_TEMP/exact-lean" --strip-components=1
           echo "3e0d0d3d801675359f2d4cf9815bfdb417b20b92fdd9d48b3b14c95bbae28bbf  $RUNNER_TEMP/exact-lean/bin/lean" | sha256sum --check
           ln -s "$RUNNER_TEMP/exact-lean" "$RUNNER_TEMP/elan-home/toolchains/leanprover--lean4---v4.30.0-rc2"
-          echo "$RUNNER_TEMP/exact-bin" >> "$GITHUB_PATH"
           echo "ELAN_HOME=$RUNNER_TEMP/elan-home" >> "$GITHUB_ENV"
       - name: Run Python post-fix validation
         if: always()
@@ -81,6 +80,14 @@ jobs:
           --target-sha "$TARGET_SHA"
           --workflow-sha "$GITHUB_SHA"
           --run-id "$GITHUB_RUN_ID"
+          --elan-executable "$RUNNER_TEMP/exact-bin/elan"
+          --elan-sha256 19d38963260cfb376f1aab0f0fbcf4e80ec25c8bd0ba3b1797d95141d56ec55a
+          --elan-archive "$RUNNER_TEMP/elan.tar.gz"
+          --elan-archive-sha256 df0b2b3a439961ffcbb3985214365ffe40f49bc871df04dff268c7d8e21ca8b2
+          --lean-executable "$RUNNER_TEMP/exact-lean/bin/lean"
+          --lean-sha256 3e0d0d3d801675359f2d4cf9815bfdb417b20b92fdd9d48b3b14c95bbae28bbf
+          --lean-archive "$RUNNER_TEMP/lean.tar.zst"
+          --lean-archive-sha256 5b51625f154f0a13b37bd892f1d95f79e9fd5b9f0d095b4126215ee2bc8dbe86
       - name: Upload sanitized Python evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -178,6 +185,12 @@ jobs:
           --target-sha "$TARGET_SHA"
           --patch-commit "$PATCH_COMMIT"
           --patch-tree "$PATCH_TREE"
+          --input-blob "$PROBLEM_BLOB"
+          --output-blob "$PATCH_OUTPUT_BLOB"
+          --elan-sha256 19d38963260cfb376f1aab0f0fbcf4e80ec25c8bd0ba3b1797d95141d56ec55a
+          --elan-archive-sha256 df0b2b3a439961ffcbb3985214365ffe40f49bc871df04dff268c7d8e21ca8b2
+          --lean-sha256 3e0d0d3d801675359f2d4cf9815bfdb417b20b92fdd9d48b3b14c95bbae28bbf
+          --lean-archive-sha256 5b51625f154f0a13b37bd892f1d95f79e9fd5b9f0d095b4126215ee2bc8dbe86
           --workflow-sha "$GITHUB_SHA"
           --run-id "$GITHUB_RUN_ID"
       - name: Upload final sanitized post-fix bundle
@@ -197,4 +210,5 @@ jobs:
           test -f collected/POST_FIX_RUST_VALIDATION.json
           test -f collected/PATCH_MANIFEST.json
           test -f collected/POST_FIX_LINUX_REPORT.md
+          test -f collected/EVIDENCE_VALIDATION.json
           test -f collected/ARTIFACT_SHA256SUMS.txt

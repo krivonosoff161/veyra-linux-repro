@@ -1,0 +1,215 @@
+name: Stage 17 Discovery-V5 raw Rust-to-kernel interop
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_upstream_sha:
+        description: Exact frozen Veyra upstream SHA
+        required: true
+        type: string
+      confirm_workflow_sha:
+        description: Exact Stage 17 technical workflow commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage17-discovery-v5-one-shot
+  cancel-in-progress: false
+
+jobs:
+  production_export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REQUESTED_UPSTREAM: ${{ inputs.confirm_upstream_sha }}
+      REQUESTED_WORKFLOW: ${{ inputs.confirm_workflow_sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Freeze identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$REQUESTED_UPSTREAM" = 26c389e06396f469167c1365853c2793233816db
+          test "$REQUESTED_WORKFLOW" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Acquire pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup run 1.95.0 rustc --version | grep -E '^rustc 1\.95\.0 '
+      - name: Fetch exact public upstream and create clean work export
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/stage17-upstream"
+          git -C "$RUNNER_TEMP/stage17-upstream" init -q
+          git -C "$RUNNER_TEMP/stage17-upstream" remote add origin https://github.com/Justsomebuddy/veyra.git
+          git -C "$RUNNER_TEMP/stage17-upstream" fetch -q --depth=1 origin 26c389e06396f469167c1365853c2793233816db
+          git -C "$RUNNER_TEMP/stage17-upstream" checkout -q --detach 26c389e06396f469167c1365853c2793233816db
+          test "$(git -C "$RUNNER_TEMP/stage17-upstream" rev-parse HEAD)" = 26c389e06396f469167c1365853c2793233816db
+          test -z "$(git -C "$RUNNER_TEMP/stage17-upstream" status --porcelain=v1)"
+          test "$(git -C "$RUNNER_TEMP/stage17-upstream" rev-parse 26c389e06396f469167c1365853c2793233816db:vam/native/src/observer_synthesis/synthesis_v5.rs)" = 83efb2646da2fe06effb8abe068bb1a1a2ea6c11
+          test "$(sha256sum "$RUNNER_TEMP/stage17-upstream/vam/native/src/observer_synthesis/synthesis_v5.rs" | awk '{print $1}')" = 24130a490a06a11049e4e790e7d9c7c7dc33fee2b618c81ed4388cc88e88746e
+          mkdir "$RUNNER_TEMP/stage17-veyra"
+          git -C "$RUNNER_TEMP/stage17-upstream" archive 26c389e06396f469167c1365853c2793233816db | tar -x -C "$RUNNER_TEMP/stage17-veyra"
+          cp stage17/production_export.rs "$RUNNER_TEMP/stage17-veyra/vam/native/tests/stage17_runtime_export.rs"
+      - name: Export five actual canonical production byte triples
+        id: export
+        shell: bash
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/stage17-production"
+          (cd "$RUNNER_TEMP/stage17-veyra/vam/native" && \
+          VEYRA_STAGE17_EXPORT_DIR="$RUNNER_TEMP/stage17-production/raw" \
+          CARGO_TARGET_DIR="$RUNNER_TEMP/stage17-target" \
+          rustup run 1.95.0 cargo test --locked --test stage17_runtime_export export_all_five_canonical_production_cases -- --exact --nocapture --test-threads=1) \
+            >"$RUNNER_TEMP/stage17-production/cargo.log" 2>&1
+          code=$?
+          PYTHONPATH= PYTHONNOUSERSITE=1 python3 -I -B stage17/build_export_manifest.py status --exit-code "$code" --log "$RUNNER_TEMP/stage17-production/cargo.log" --output "$RUNNER_TEMP/stage17-production/production_status.json"
+          rm -f "$RUNNER_TEMP/stage17-production/cargo.log"
+          if test "$code" -ne 0; then exit "$code"; fi
+          rustc_version="$(rustup run 1.95.0 rustc --version)"
+          cargo_version="$(rustup run 1.95.0 cargo --version)"
+          cargo_lock_sha256="$(sha256sum "$RUNNER_TEMP/stage17-veyra/vam/native/Cargo.lock" | awk '{print $1}')"
+          PYTHONPATH= PYTHONNOUSERSITE=1 python3 -I -B stage17/build_export_manifest.py build --raw "$RUNNER_TEMP/stage17-production/raw" --rustc-version "$rustc_version" --cargo-version "$cargo_version" --cargo-lock-sha256 "$cargo_lock_sha256" --output "$RUNNER_TEMP/stage17-production/production_export.json"
+      - name: Preserve an early bounded failure status
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/stage17-production"
+          if test ! -f "$RUNNER_TEMP/stage17-production/production_status.json"; then
+            printf '%s' '{"schema":"veyra.stage17.production-status.v1","subject_sha":"26c389e06396f469167c1365853c2793233816db","cargo_exit_code":-1,"classification":"ENVIRONMENT_OR_TOOLCHAIN_BLOCKED","stderr_taxonomy":["pre-cargo-stage-failed"]}' > "$RUNNER_TEMP/stage17-production/production_status.json"
+          fi
+      - name: Stage only closed-set upload evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/stage17-upload"
+          cp "$RUNNER_TEMP/stage17-production/production_status.json" "$RUNNER_TEMP/stage17-upload/production_status.json"
+          if test -f "$RUNNER_TEMP/stage17-production/production_export.json" && test -d "$RUNNER_TEMP/stage17-production/raw"; then
+            cp "$RUNNER_TEMP/stage17-production/production_export.json" "$RUNNER_TEMP/stage17-upload/production_export.json"
+            cp -a "$RUNNER_TEMP/stage17-production/raw" "$RUNNER_TEMP/stage17-upload/raw"
+          fi
+      - name: Upload bounded production evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage17-production-26c389e
+          path: ${{ runner.temp }}/stage17-upload
+          if-no-files-found: error
+          retention-days: 7
+
+  independent_kernel_check:
+    needs: production_export
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage17-production-26c389e
+          path: incoming
+      - name: Check raw bytes with the independent kernel
+        shell: bash
+        run: |
+          set +e
+          mkdir -p out
+          if test "${{ needs.production_export.result }}" != success; then
+            printf '%s' '{"schema":"veyra.stage17.raw-interop-check.v1","verdict":"BLOCKED"}' > out/kernel_report.json
+            exit 0
+          fi
+          PYTHONPATH= PYTHONNOUSERSITE=1 python3 -I -B stage17/independent_kernel.py check --artifact-dir incoming --output out/kernel_report.json
+          exit $?
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage17-kernel-26c389e
+          path: out/kernel_report.json
+          if-no-files-found: error
+          retention-days: 7
+
+  negative_controls:
+    needs: production_export
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage17-production-26c389e
+          path: incoming
+      - name: Execute bounded adversarial controls
+        shell: bash
+        run: |
+          set +e
+          mkdir -p out
+          if test "${{ needs.production_export.result }}" != success; then
+            printf '%s' '{"schema":"veyra.stage17.negative-controls.v1","verdict":"BLOCKED"}' > out/negative_controls.json
+            exit 0
+          fi
+          PYTHONPATH= PYTHONNOUSERSITE=1 python3 -I -B stage17/independent_kernel.py negative --artifact-dir incoming --output out/negative_controls.json
+          exit $?
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage17-negative-26c389e
+          path: out/negative_controls.json
+          if-no-files-found: error
+          retention-days: 7
+
+  evidence_seal:
+    needs: [production_export, independent_kernel_check, negative_controls]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage17-production-26c389e
+          path: collected/production
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage17-kernel-26c389e
+          path: collected/kernel
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage17-negative-26c389e
+          path: collected/negative
+      - name: Seal evidence and preserve any negative verdict
+        id: seal
+        shell: bash
+        run: |
+          set +e
+          PYTHONPATH= PYTHONNOUSERSITE=1 python3 -I -B stage17/seal_evidence.py --collected collected --out out --workflow-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --production-result "${{ needs.production_export.result }}" --kernel-result "${{ needs.independent_kernel_check.result }}" --negative-result "${{ needs.negative_controls.result }}"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage17-evidence-26c389e
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+      - name: Fail the workflow for any non-proof verdict
+        shell: bash
+        run: test "${{ steps.seal.outputs.code }}" = 0

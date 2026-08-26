@@ -51,3 +51,17 @@ GitHub result or describe them as successful.
 Only bounded JSON/Markdown summaries and SHA-256 indexes are uploaded. Raw command
 logs, dependency caches, compiled objects, source exports, `.git`, credentials,
 and upstream archives are excluded. Retention is seven days.
+
+## Narrow Stage 17 protocol-byte exception
+
+The `stage17-discovery-v5-interop.yml` workflow may upload exactly fifteen bounded,
+public protocol-byte files: one canonical request, result, and VOR5 package for each
+of the five fixed discovery-v5 benchmark IDs at its pinned upstream commit. They are
+admitted only through an exact relative-name allowlist, regular-file checks, byte
+caps, SHA-256 manifest and source/task bindings. This is not a source archive, log,
+credential, environment dump, or reusable runtime artifact. No other binary member
+is allowed; mutation inputs remain ephemeral and are never uploaded.
+
+For that named, dispatch-only workflow alone, the exact public upstream subject is
+`26c389e06396f469167c1365853c2793233816db`; it is an explicit one-shot exception
+to the historical identity above and must not be reused by any other workflow.

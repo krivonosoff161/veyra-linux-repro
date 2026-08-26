@@ -1,0 +1,279 @@
+name: Stage 17 sealed Discovery-V5 raw interop dispatcher
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type RUN_STAGE17_INTEROP_ONCE to authorize the one sealed run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stage17-one-shot-default-dispatcher-26c389e
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_SHA: 26c389e06396f469167c1365853c2793233816db
+  TECHNICAL_SEALED_COMMIT: 2e6c0c0c733b5cb49be2b92e0b1df5b74a186435
+  TECHNICAL_SEALED_TREE: 15dbf919ea2da1a4f9a2a50a779e22a0d509650d
+  INTEROP_CONTRACT_SHA256: ee25fde638ab985fb1f1ba5350f71cdaf7fe1dde49e441e589a9525928434619
+  TASK_SET: hidden-affine-v5,reflection-symmetry-v5,misrepresentation-recovery-v5,diagonal-negative-control-v5,held-out-affine-v5
+  KERNEL_SHA256: b985cb616d45fc2ad4de31e27754c4e5f09e27eb63122fcdd4e09fbfd3028ba0
+  EXPORTER_SHA256: 6b3f7d1677dfb57d59f8eaf82739b67028493ad162e9bfc43b545990ca26c5dc
+  SYNTHESIS_V5_BLOB: 83efb2646da2fe06effb8abe068bb1a1a2ea6c11
+  SYNTHESIS_V5_SHA256: 24130a490a06a11049e4e790e7d9c7c7dc33fee2b618c81ed4388cc88e88746e
+  DISPATCHER_REPOSITORY: krivonosoff161/veyra-linux-repro
+  DISPATCHER_REF: refs/heads/main
+  DISPATCHER_WORKFLOW_REF: krivonosoff161/veyra-linux-repro/.github/workflows/stage17-default-dispatcher.yml@refs/heads/main
+
+jobs:
+  dispatch_authority:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Reject every confirmation except the sealed one
+        timeout-minutes: 1
+        shell: bash
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          ACTUAL_REPOSITORY: ${{ github.repository }}
+          ACTUAL_REF: ${{ github.ref }}
+          ACTUAL_WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRM" = "RUN_STAGE17_INTEROP_ONCE"
+          test "$ACTUAL_REPOSITORY" = "$DISPATCHER_REPOSITORY"
+          test "$ACTUAL_REF" = "$DISPATCHER_REF"
+          test "$ACTUAL_WORKFLOW_REF" = "$DISPATCHER_WORKFLOW_REF"
+
+  production_export:
+    needs: dispatch_authority
+    if: ${{ needs.dispatch_authority.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: dispatcher-contract
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Bind the presealed contract to this default-branch dispatcher revision
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C dispatcher-contract rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(sha256sum dispatcher-contract/stage17/STAGE17_PRESEALED_INTEROP_CONTRACT.md | awk '{print $1}')" = "$INTEROP_CONTRACT_SHA256"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2e6c0c0c733b5cb49be2b92e0b1df5b74a186435
+          path: sealed-code
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Bind all executable technical code to the sealed commit
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C sealed-code rev-parse HEAD)" = "$TECHNICAL_SEALED_COMMIT"
+          test "$(git -C sealed-code rev-parse 'HEAD^{tree}')" = "$TECHNICAL_SEALED_TREE"
+          test -z "$(git -C sealed-code status --porcelain=v1)"
+          test "$TASK_SET" = "hidden-affine-v5,reflection-symmetry-v5,misrepresentation-recovery-v5,diagonal-negative-control-v5,held-out-affine-v5"
+          test "$(sha256sum sealed-code/stage17/independent_kernel.py | awk '{print $1}')" = "$KERNEL_SHA256"
+          test "$(sha256sum sealed-code/stage17/production_export.rs | awk '{print $1}')" = "$EXPORTER_SHA256"
+      - name: Acquire the pinned ephemeral Rust toolchain
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup run 1.95.0 rustc --version | grep -E '^rustc 1\.95\.0 '
+      - name: Fetch exact public upstream and make a clean export
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/stage17-upstream"
+          git -C "$RUNNER_TEMP/stage17-upstream" init -q
+          git -C "$RUNNER_TEMP/stage17-upstream" remote add origin https://github.com/Justsomebuddy/veyra.git
+          git -C "$RUNNER_TEMP/stage17-upstream" fetch -q --depth=1 origin "$UPSTREAM_SHA"
+          git -C "$RUNNER_TEMP/stage17-upstream" checkout -q --detach "$UPSTREAM_SHA"
+          test "$(git -C "$RUNNER_TEMP/stage17-upstream" rev-parse HEAD)" = "$UPSTREAM_SHA"
+          test -z "$(git -C "$RUNNER_TEMP/stage17-upstream" status --porcelain=v1)"
+          test "$(git -C "$RUNNER_TEMP/stage17-upstream" rev-parse "$UPSTREAM_SHA:vam/native/src/observer_synthesis/synthesis_v5.rs")" = "$SYNTHESIS_V5_BLOB"
+          test "$(sha256sum "$RUNNER_TEMP/stage17-upstream/vam/native/src/observer_synthesis/synthesis_v5.rs" | awk '{print $1}')" = "$SYNTHESIS_V5_SHA256"
+          mkdir "$RUNNER_TEMP/stage17-veyra"
+          git -C "$RUNNER_TEMP/stage17-upstream" archive "$UPSTREAM_SHA" | tar -x -C "$RUNNER_TEMP/stage17-veyra"
+          cp sealed-code/stage17/production_export.rs "$RUNNER_TEMP/stage17-veyra/vam/native/tests/stage17_runtime_export.rs"
+      - name: Export exactly five canonical production byte triples
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/stage17-production"
+          (cd "$RUNNER_TEMP/stage17-veyra/vam/native" && \
+          VEYRA_STAGE17_EXPORT_DIR="$RUNNER_TEMP/stage17-production/raw" \
+          CARGO_TARGET_DIR="$RUNNER_TEMP/stage17-target" \
+          rustup run 1.95.0 cargo test --locked --test stage17_runtime_export export_all_five_canonical_production_cases -- --exact --nocapture --test-threads=1) \
+            >"$RUNNER_TEMP/stage17-production/cargo.log" 2>&1
+          code=$?
+          PYTHONPATH= PYTHONNOUSERSITE=1 python3 -I -B sealed-code/stage17/build_export_manifest.py status --exit-code "$code" --log "$RUNNER_TEMP/stage17-production/cargo.log" --output "$RUNNER_TEMP/stage17-production/production_status.json"
+          rm -f "$RUNNER_TEMP/stage17-production/cargo.log"
+          if test "$code" -ne 0; then exit "$code"; fi
+          rustc_version="$(rustup run 1.95.0 rustc --version)"
+          cargo_version="$(rustup run 1.95.0 cargo --version)"
+          cargo_lock_sha256="$(sha256sum "$RUNNER_TEMP/stage17-veyra/vam/native/Cargo.lock" | awk '{print $1}')"
+          PYTHONPATH= PYTHONNOUSERSITE=1 python3 -I -B sealed-code/stage17/build_export_manifest.py build --raw "$RUNNER_TEMP/stage17-production/raw" --rustc-version "$rustc_version" --cargo-version "$cargo_version" --cargo-lock-sha256 "$cargo_lock_sha256" --output "$RUNNER_TEMP/stage17-production/production_export.json"
+      - name: Preserve an early bounded failure status
+        if: always()
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/stage17-production"
+          if test ! -f "$RUNNER_TEMP/stage17-production/production_status.json"; then
+            printf '%s' '{"schema":"veyra.stage17.production-status.v1","subject_sha":"26c389e06396f469167c1365853c2793233816db","cargo_exit_code":-1,"classification":"ENVIRONMENT_OR_TOOLCHAIN_BLOCKED","stderr_taxonomy":["pre-cargo-stage-failed"]}' > "$RUNNER_TEMP/stage17-production/production_status.json"
+          fi
+      - name: Stage only closed-set upload evidence
+        if: always()
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/stage17-upload"
+          cp "$RUNNER_TEMP/stage17-production/production_status.json" "$RUNNER_TEMP/stage17-upload/production_status.json"
+          if test -f "$RUNNER_TEMP/stage17-production/production_export.json" && test -d "$RUNNER_TEMP/stage17-production/raw"; then
+            cp "$RUNNER_TEMP/stage17-production/production_export.json" "$RUNNER_TEMP/stage17-upload/production_export.json"
+            cp -a "$RUNNER_TEMP/stage17-production/raw" "$RUNNER_TEMP/stage17-upload/raw"
+          fi
+      - name: Upload bounded production evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage17-production-26c389e
+          path: ${{ runner.temp }}/stage17-upload
+          if-no-files-found: error
+          retention-days: 7
+
+  independent_kernel_check:
+    needs: [dispatch_authority, production_export]
+    if: ${{ always() && needs.dispatch_authority.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2e6c0c0c733b5cb49be2b92e0b1df5b74a186435
+          path: sealed-code
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage17-production-26c389e
+          path: incoming
+      - name: Check raw bytes with the fixed independent kernel
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set +e
+          mkdir -p out
+          if test "${{ needs.production_export.result }}" != success; then
+            printf '%s' '{"schema":"veyra.stage17.raw-interop-check.v1","verdict":"BLOCKED"}' > out/kernel_report.json
+            exit 0
+          fi
+          PYTHONPATH= PYTHONNOUSERSITE=1 python3 -I -B sealed-code/stage17/independent_kernel.py check --artifact-dir incoming --output out/kernel_report.json
+          exit $?
+      - name: Upload independent kernel report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage17-kernel-26c389e
+          path: out/kernel_report.json
+          if-no-files-found: error
+          retention-days: 7
+
+  negative_controls:
+    needs: [dispatch_authority, production_export]
+    if: ${{ always() && needs.dispatch_authority.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2e6c0c0c733b5cb49be2b92e0b1df5b74a186435
+          path: sealed-code
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage17-production-26c389e
+          path: incoming
+      - name: Run the fixed adversarial controls
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set +e
+          mkdir -p out
+          if test "${{ needs.production_export.result }}" != success; then
+            printf '%s' '{"schema":"veyra.stage17.negative-controls.v1","verdict":"BLOCKED"}' > out/negative_controls.json
+            exit 0
+          fi
+          PYTHONPATH= PYTHONNOUSERSITE=1 python3 -I -B sealed-code/stage17/independent_kernel.py negative --artifact-dir incoming --output out/negative_controls.json
+          exit $?
+      - name: Upload negative-control report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage17-negative-26c389e
+          path: out/negative_controls.json
+          if-no-files-found: error
+          retention-days: 7
+
+  evidence_seal:
+    needs: [dispatch_authority, production_export, independent_kernel_check, negative_controls]
+    if: ${{ always() && needs.dispatch_authority.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 2e6c0c0c733b5cb49be2b92e0b1df5b74a186435
+          path: sealed-code
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage17-production-26c389e
+          path: collected/production
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage17-kernel-26c389e
+          path: collected/kernel
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: stage17-negative-26c389e
+          path: collected/negative
+      - name: Seal evidence with an independent second kernel execution
+        id: seal
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set +e
+          PYTHONPATH= PYTHONNOUSERSITE=1 python3 -I -B sealed-code/stage17/seal_evidence.py --collected collected --out out --workflow-sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --production-result "${{ needs.production_export.result }}" --kernel-result "${{ needs.independent_kernel_check.result }}" --negative-result "${{ needs.negative_controls.result }}"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Upload final sealed evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stage17-evidence-26c389e
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+      - name: Fail the workflow for every non-proof verdict
+        timeout-minutes: 1
+        shell: bash
+        run: test "${{ steps.seal.outputs.code }}" = 0
